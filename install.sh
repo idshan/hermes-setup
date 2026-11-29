@@ -183,6 +183,29 @@ run_spinner "$(t dep)" "$LOG_DIR/apt.log" apt-get update -qq
 run_spinner "$(t dep)" "$LOG_DIR/apt.log" \
   bash -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates git libxi6 >/dev/null 2>&1'
 
+# ---- 1b. Swap fallback (elak OOM semasa build web UI pada VPS RAM kecil) -------
+# Build web UI Hermes (node) boleh guna >1.5Gi memori. Pada VPS tanpa swap,
+# build ini OOM (exit 137). Sediakan swapfile sementara bila RAM < 3Gi dan
+# tiada swap aktif — tidak mengganggu sistem sedia ada.
+ensure_swap() {
+  local ram_kb swap_kb
+  ram_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
+  swap_kb=$(awk '/SwapTotal/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
+  [[ "$ram_kb" -gt 0 ]] || return 0
+  # Hanya jika RAM < 3Gi DAN tiada swap.
+  if [[ "$ram_kb" -lt 3145728 && "$swap_kb" -lt 1048576 ]]; then
+    run_spinner "Menyediakan swap sementara (elak OOM)..." "$LOG_DIR/swap.log" bash -c '
+      if [[ ! -f /swapfile-hermes ]]; then
+        dd if=/dev/zero of=/swapfile-hermes bs=1M count=2048 status=none 2>/dev/null
+        chmod 600 /swapfile-hermes
+        mkswap /swapfile-hermes >/dev/null 2>&1
+        swapon /swapfile-hermes >/dev/null 2>&1 || true
+      fi
+    '
+  fi
+}
+ensure_swap
+
 # ---- 2. Klon repo hermes-setup (pengurus) --------------------------------------
 run_spinner "$(t clone)" "$LOG_DIR/git.log" bash -c "
   if [[ -d '$INSTALL_DIR/.git' ]]; then
