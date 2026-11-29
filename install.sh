@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # =============================================================================
-# install.sh — Pemasang Hermes Agent (Bahasa Melayu / English)
+# install.sh — Pemasang Hermes Agent + hermes-setup (Bahasa Melayu / English)
 # -----------------------------------------------------------------------------
-# Fasa 1: Menyemak sistem, memasang kebergantungan, memasang Hermes, verify.
-# Idempotent — selamat dijalankan berkali-kali.
+# Menyemak sistem, pasang kebergantungan, klon hermes-setup, pasang Hermes,
+# verify. Idempotent — selamat dijalankan berkali-kali.
+#
+# Gunaan:
+#   curl -fsSL https://raw.githubusercontent.com/idshan/hermes-setup/main/install.sh | sudo bash
 # =============================================================================
 set -uo pipefail
 
@@ -29,9 +32,11 @@ t() { case "$LANG_SEL" in
     os_unsup)  echo "Unsupported OS: only Ubuntu/Debian are supported." ;;
     root_req)  echo "This installer must run as root (use sudo)." ;;
     dep)       echo "Installing dependencies..." ;;
+    clone)     echo "Downloading hermes-setup..." ;;
     dl)        echo "Downloading the official Hermes installer..." ;;
     run)       echo "Running the official installer..." ;;
     verify)    echo "Verifying installation..." ;;
+    already)   echo "Hermes is already installed:" ;;
     done)      echo "Hermes Agent installed successfully." ;;
     hermes-setup)    echo "You can now run 'hermes-setup' to manage Hermes." ;;
     missing)   echo "Could not install Hermes. Check the output above." ;;
@@ -41,9 +46,11 @@ t() { case "$LANG_SEL" in
     os_unsup)  echo "OS tidak disokong: hanya Ubuntu/Debian disokong." ;;
     root_req)  echo "Pemasang ini mesti dijalankan sebagai root (guna sudo)." ;;
     dep)       echo "Memasang kebergantungan..." ;;
+    clone)     echo "Muat turun hermes-setup..." ;;
     dl)        echo "Muat turun pemasang rasmi Hermes..." ;;
     run)       echo "Menjalankan pemasang rasmi..." ;;
     verify)    echo "Mengesahkan pemasangan..." ;;
+    already)   echo "Hermes sudah dipasang:" ;;
     done)      echo "Hermes Agent berjaya dipasang." ;;
     hermes-setup)    echo "Anda kini boleh jalankan 'hermes-setup' untuk urus Hermes." ;;
     missing)   echo "Tidak dapat memasang Hermes. Semak output di atas." ;;
@@ -81,14 +88,6 @@ find_hermes() {
   PATH="$HOME/.local/bin:/root/.local/bin:$PATH" command -v hermes 2>/dev/null || true
 }
 
-# ---- Jika Hermes sudah wujud, langkau pemasangan ---------------------------------
-HERMES_BIN="$(find_hermes)"
-if [[ -n "$HERMES_BIN" ]]; then
-  ok "Hermes sudah dipasang: $(PATH="$HOME/.local/bin:/root/.local/bin:$PATH" "$HERMES_BIN" --version 2>/dev/null | head -1)"
-  info "$(t hermes-setup)"
-  exit 0
-fi
-
 # ---- Kebergantungan ---------------------------------------------------------------
 info "$(t dep)"
 apt-get update -qq >/dev/null 2>&1
@@ -97,8 +96,10 @@ apt-get update -qq >/dev/null 2>&1
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
   curl ca-certificates git libxi6 >/dev/null 2>&1
 
-# ---- Klon repo hermes-setup (supaya menu pengurus & lib tersedia) -----------------
-info "Muat turun hermes-setup..."
+# ---- Klon repo hermes-setup (SENTIASA, supaya menu pengurus tersedia) ------------
+# Ini mesti berlaku SEBELUM semakan "Hermes sudah ada" supaya pengguna yang
+# sudah ada Hermes tetap mendapat alat pengurusan `hermes-setup`.
+info "$(t clone)"
 if [[ -d "$INSTALL_DIR/.git" ]]; then
   git -C "$INSTALL_DIR" pull --ff-only -q >/dev/null 2>&1 || true
 else
@@ -110,6 +111,17 @@ chmod +x "$INSTALL_DIR/hermes-setup" "$INSTALL_DIR/install.sh" 2>/dev/null || tr
 
 # Pasang symlink global supaya `hermes-setup` boleh dipanggil dari mana-mana.
 ln -sf "$INSTALL_DIR/hermes-setup" /usr/local/bin/hermes-setup 2>/dev/null || true
+if [[ -x /usr/local/bin/hermes-setup ]]; then
+  ok "hermes-setup dipasang di /usr/local/bin/hermes-setup"
+fi
+
+# ---- Jika Hermes sudah wujud, langkau pemasangan (hermes-setup sudah sedia) -------
+HERMES_BIN="$(find_hermes)"
+if [[ -n "$HERMES_BIN" ]]; then
+  ok "$(t already) $(PATH="$HOME/.local/bin:/root/.local/bin:$PATH" "$HERMES_BIN" --version 2>/dev/null | head -1)"
+  info "$(t hermes-setup)"
+  exit 0
+fi
 
 # ---- Muat turun & jalankan pemasang rasmi -----------------------------------------
 # Selamat: muat turun dahulu, semak wujud, baru jalankan (bukan curl | bash terus).
@@ -132,7 +144,6 @@ rm -f "$INSTALL_TMP"
 # ---- Verify ------------------------------------------------------------------------
 info "$(t verify)"
 # Launcher rasmi Hermes boleh berada di $HOME/.local/bin (root atau user biasa).
-# PATH semasa `sudo` tidak semestinya menyertakannya, jadi semak secara eksplisit.
 HERMES_BIN="$(find_hermes)"
 
 if [[ -n "$HERMES_BIN" && -x "$HERMES_BIN" ]]; then
