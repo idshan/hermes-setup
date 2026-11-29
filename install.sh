@@ -60,6 +60,8 @@ t() { case "$LANG_SEL" in
     run_menu)    echo "Now run the manager" ;;
     missing)     echo "Installation failed. See log" ;;
     err)         echo "Error" ;;
+    elapsed)     echo "elapsed" ;;
+    remaining)   echo "left" ;;
   esac ;;
   *) case "$1" in
     welcome)     echo "Pemasang Hermes MrDebian" ;;
@@ -77,6 +79,8 @@ t() { case "$LANG_SEL" in
     run_menu)    echo "Sekarang jalankan pengurus" ;;
     missing)     echo "Pemasangan gagal. Lihat log" ;;
     err)         echo "Ralat" ;;
+    elapsed)     echo "berlalu" ;;
+    remaining)   echo "lagi" ;;
   esac ;;
 esac; }
 
@@ -85,6 +89,33 @@ esac; }
 # Tiada peratus palsu berdasarkan masa.
 PROGRESS_CUR=0
 PROGRESS_TOTAL=0
+INSTALL_START="$(date +%s)"
+
+# Format tempoh saat -> "M:SS" atau "H:MM:SS".
+fmt_dur() {
+  local s="$1" m h
+  s=$(( s > 0 ? s : 0 ))
+  h=$(( s / 3600 )); m=$(( (s % 3600) / 60 )); s=$(( s % 60 ))
+  if [[ $h -gt 0 ]]; then printf '%d:%02d:%02d' "$h" "$m" "$s"; else printf '%d:%02d' "$m" "$s"; fi
+}
+# Masa berlalu sejak mula.
+fmt_elapsed() {
+  fmt_dur $(( $(date +%s) - INSTALL_START ))
+}
+# Anggaran baki (jujur): kadar = langkah siap / masa berlalu;
+# baki saat = langkah tinggal / kadar. Makin lama berjalan, makin tepat.
+eta_remaining() {
+  local now elapsed remaining_steps eta_sec
+  [[ "$PROGRESS_CUR" -lt 1 ]] && { printf -- '--'; return; }
+  [[ "$PROGRESS_TOTAL" -le "$PROGRESS_CUR" ]] && { printf '0:00'; return; }
+  now=$(date +%s)
+  elapsed=$(( now - INSTALL_START ))
+  [[ "$elapsed" -lt 1 ]] && elapsed=1
+  remaining_steps=$(( PROGRESS_TOTAL - PROGRESS_CUR ))
+  eta_sec=$(( remaining_steps * elapsed / PROGRESS_CUR ))
+  fmt_dur "$eta_sec"
+}
+
 progress_init() {
   PROGRESS_CUR=0
   PROGRESS_TOTAL="$1"
@@ -92,7 +123,7 @@ progress_init() {
   progress_draw
 }
 progress_draw() {
-  local pct width filled bar i
+  local pct width filled bar i elapsed_str eta_str
   [[ "$PROGRESS_TOTAL" -lt 1 ]] && return 0
   pct=$(( PROGRESS_CUR * 100 / PROGRESS_TOTAL ))
   width=24
@@ -101,7 +132,11 @@ progress_draw() {
   for ((i=0; i<filled; i++)); do bar+="█"; done
   for ((i=filled; i<width; i++)); do bar+="░"; done
   if [[ -t 1 ]]; then
-    printf '\r  %s[%s]%s %s%3d%%%s' "${C_CYAN}" "$bar" "${C_RESET}" "${C_BOLD}" "$pct" "${C_RESET}"
+    elapsed_str="$(fmt_elapsed)"
+    eta_str="$(eta_remaining)"
+    printf '\r\033[K  %s[%s]%s %s%3d%%%s  ·  %s %s · ~%s %s' \
+      "${C_CYAN}" "$bar" "${C_RESET}" "${C_BOLD}" "$pct" "${C_RESET}" \
+      "$elapsed_str" "$(t elapsed)" "$eta_str" "$(t remaining)"
   fi
 }
 progress_step() {
@@ -117,10 +152,11 @@ progress_done() {
 
 SPIN_FRAMES=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
 spinner_worker() {
-  local pid="$1" label="$2" i=0
+  local pid="$1" label="$2" i=0 el
   while kill -0 "$pid" 2>/dev/null; do
     if [[ -t 1 ]]; then
-      printf '\r  %s%s%s %s' "${C_CYAN}" "${SPIN_FRAMES[i]}" "${C_RESET}" "$label"
+      el="$(fmt_elapsed)"
+      printf '\r\033[K  %s%s%s %s  ·  %s %s' "${C_CYAN}" "${SPIN_FRAMES[i]}" "${C_RESET}" "$label" "$el" "$(t elapsed)"
     fi
     i=$(( (i+1) % ${#SPIN_FRAMES[@]} ))
     sleep 0.1
