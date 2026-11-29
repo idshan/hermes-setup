@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# =============================================================================
+# hermes-setup — Pengurus Hermes Agent (Bahasa Melayu / English)
+# Fasa 1: Installer + menu utama + status & diagnostik
+# -----------------------------------------------------------------------------
+# Direktori projek: $HERMES_SETUP_HOME (lalai: direktori skrip ini)
+# =============================================================================
+set -uo pipefail
+
+# ---- Penentuan laluan projek ------------------------------------------------
+# Selesaikan symlink supaya lib sentiasa dijumpai walau dipanggil melalui
+# symlink (cth. /usr/local/bin/hermes-setup -> /path/ke/projek/hermes-setup).
+SCRIPT_REAL="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+HERMES_SETUP_HOME="${HERMES_SETUP_HOME:-$(cd "$(dirname "$SCRIPT_REAL")" && pwd)}"
+LIB_DIR="$HERMES_SETUP_HOME/lib"
+
+# ---- Muat lib teras ----------------------------------------------------------
+# shellcheck source=lib/i18n.sh
+source "$LIB_DIR/i18n.sh"
+# shellcheck source=lib/common.sh
+source "$LIB_DIR/common.sh"
+# shellcheck source=lib/detect.sh
+source "$LIB_DIR/detect.sh"
+
+# ---- Pengendali keluar -------------------------------------------------------
+trap 'common__cleanup' EXIT INT TERM
+
+# ---- Hujah CLI ----------------------------------------------------------------
+HERMES_SETUP_LANG="${HERMES_SETUP_LANG:-ms}"
+MODE="menu"
+for arg in "$@"; do
+  case "$arg" in
+    --lang=en) HERMES_SETUP_LANG="en" ;;
+    --lang=ms) HERMES_SETUP_LANG="ms" ;;
+    --bahasa=en) HERMES_SETUP_LANG="en" ;;
+    --bahasa=ms) HERMES_SETUP_LANG="ms" ;;
+    --non-interactive|--batch) MODE="batch" ;;
+    --version) echo "hermes-setup 0.1.0"; exit 0 ;;
+    --help|-h) hermes_setup_usage; exit 0 ;;
+  esac
+done
+
+i18n__init "$HERMES_SETUP_LANG"
+
+# ---- Pengesahan pengguna -------------------------------------------------------
+common__require_root
+
+# ---- Muat modul submenu --------------------------------------------------------
+# shellcheck source=lib/status.sh
+source "$LIB_DIR/status.sh"
+# shellcheck source=lib/model.sh
+source "$LIB_DIR/model.sh"
+# shellcheck source=lib/telegram.sh
+source "$LIB_DIR/telegram.sh"
+# shellcheck source=lib/gateway.sh
+source "$LIB_DIR/gateway.sh"
+# shellcheck source=lib/backup.sh
+source "$LIB_DIR/backup.sh"
+# shellcheck source=lib/update.sh
+source "$LIB_DIR/update.sh"
+# shellcheck source=lib/uninstall.sh
+source "$LIB_DIR/uninstall.sh"
+
+# ---- Fungsi paparan utama -------------------------------------------------------
+hermes_setup_usage() {
+  cat <<'EOF'
+hermes-setup — Pengurus Hermes Agent / Hermes Agent Manager
+
+Gunaan / Usage:
+  hermes-setup                  Buka menu interaktif / Open interactive menu
+  hermes-setup --lang=en        Menu dalam Bahasa Inggeris / Menu in English
+  hermes-setup --version        Papar versi / Show version
+
+Pilihan menu boleh juga dijalankan terus / Menu actions can run directly:
+  hermes-setup status           Semak status sistem / system status
+  hermes-setup doctor           Diagnostik penuh / full diagnostics
+EOF
+}
+
+# ---- Fungsi banner + menu utama ----------------------------------------------
+menu__banner() {
+  local title sub
+  title="$(i18n__t app.title)"
+  sub="$(i18n__t app.subtitle)"
+  common__box "$title"
+  echo "      $sub"
+  echo
+  detect__summary
+}
+
+menu__loop() {
+  local choice
+  while true; do
+    menu__banner
+    echo
+    i18n__t app.prompt
+    echo
+    echo "  1) $(i18n__t menu.status)"
+    echo "  2) $(i18n__t menu.doctor)"
+    echo "  3) $(i18n__t menu.model)"
+    echo "  4) $(i18n__t menu.telegram)"
+    echo "  5) $(i18n__t menu.gateway)"
+    echo "  6) $(i18n__t menu.backup)"
+    echo "  7) $(i18n__t menu.update)"
+    echo "  8) $(i18n__t menu.uninstall)"
+    echo "  9) $(i18n__t menu.lang)"
+    echo "  0) $(i18n__t menu.exit)"
+    echo
+    read -r -p "> " choice || choice="0"
+    echo
+    case "$choice" in
+      1) status__show ;;
+      2) status__doctor ;;
+      3) model__menu ;;
+      4) telegram__menu ;;
+      5) gateway__menu ;;
+      6) backup__menu ;;
+      7) update__menu ;;
+      8) uninstall__menu ;;
+      9) common__toggle_lang ;;
+      0) i18n__t app.bye; echo; exit 0 ;;
+      *) i18n__t app.invalid_choice ;;
+    esac
+    echo
+    read -r -p "$(i18n__t app.continue) " _ || true
+  done
+}
+
+# ---- Hujah terus (non-menu) ---------------------------------------------------
+if [[ "$MODE" == "menu" && $# -gt 0 ]]; then
+  # Abaikan flag yang telah diproses; proses subcommand
+  case "${1:-}" in
+    status)   status__show; exit 0 ;;
+    doctor)   status__doctor; exit 0 ;;
+    model)    model__menu; exit 0 ;;
+    telegram) telegram__menu; exit 0 ;;
+    gateway)  gateway__menu; exit 0 ;;
+    backup)   backup__menu; exit 0 ;;
+    update)   update__menu; exit 0 ;;
+    uninstall) uninstall__menu; exit 0 ;;
+  esac
+fi
+
+menu__loop
