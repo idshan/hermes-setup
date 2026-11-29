@@ -79,7 +79,7 @@ _i18n_load_ms() {
   i18n__set status.env_ok "Wujud (permission %s)" "Exists (perm %s)"
   i18n__set status.env_missing "Tiada" "Missing"
   i18n__set status.disk "Cakera HERMES_HOME" "HERMES_HOME disk"
-  i18n__set status.mem "Memori proses" "Process memory"
+  i18n__set status.mem "Memori" "Memory"
   i18n__set status.uptime "Masa aktif" "Uptime"
   i18n__set status.running_jobs "Tindakan:" "Actions:"
 
