@@ -8,7 +8,7 @@ status__show() {
   echo
   common__require_hermes || return 0
 
-  local ver method pydir py model prov envp gwup gwtm disk
+  local ver method pydir py model prov envp gwup gwtm disk sysup sysmem
   ver="$(detect__hermes_version)"
   method="$(detect__install_method)"
   pydir="$(detect__install_dir)"
@@ -19,6 +19,8 @@ status__show() {
   gwup="$(detect__gateway_uptime)"
   gwtm="$(detect__gateway_mem)"
   disk="$(detect__disk_usage)"
+  sysup="$(detect__system_uptime)"
+  sysmem="$(detect__system_mem)"
 
   printf '  %-22s : %s\n' "$(i18n__t status.version)" "${ver:-$(i18n__t common.unknown)}"
   printf '  %-22s : %s\n' "$(i18n__t status.install)" "${method:-$(i18n__t common.unknown)}"
@@ -32,9 +34,13 @@ status__show() {
   fi
   printf '  %-22s : %s\n' "$(i18n__t status.disk)" "$disk"
   printf '  %-22s : %s\n' "$(i18n__t status.gateway)" "$(detect__gateway_active)"
-  printf '  %-22s : %s\n' "$(i18n__t status.uptime)" "${gwup:-$(i18n__t common.unknown)}"
+  # Uptime: gateway dahulu; bila gateway tak aktif, fallback ke uptime sistem.
+  printf '  %-22s : %s\n' "$(i18n__t status.uptime)" "${gwup:-${sysup:-$(i18n__t common.unknown)}}"
+  # Memori: proses gateway dahulu; bila tiada, fallback ke RAM sistem (used/total).
   if [[ -n "$gwtm" ]]; then
     printf '  %-22s : %s\n' "$(i18n__t status.mem)" "$(numfmt --to=iec <<< "$gwtm" 2>/dev/null || echo "$gwtm")"
+  elif [[ -n "$sysmem" ]]; then
+    printf '  %-22s : %s\n' "$(i18n__t status.mem)" "$sysmem"
   fi
   echo
   echo "  $(i18n__t status.running_jobs)"

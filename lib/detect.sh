@@ -74,7 +74,16 @@ detect__gateway_active() {
 }
 
 detect__gateway_uptime() {
-  systemctl show hermes-gateway.service -p ActiveEnterTimestamp --value 2>/dev/null | sed 's/ CST//;s/ UTC//'
+  # Uptime gateway dalam format mesra (cth "5 minit") bila aktif.
+  # Bila gateway tak aktif, kembalikan kosong (status.sh akan fallback ke sistem).
+  local ts now sec
+  ts="$(systemctl show hermes-gateway.service -p ActiveEnterTimestamp --value 2>/dev/null)"
+  [[ -n "$ts" ]] || return 0
+  # Elak nilai epoch 0 / kosong
+  now=$(date +%s)
+  sec=$(( now - $(date -d "$ts" +%s 2>/dev/null || echo 0) ))
+  [[ "$sec" -gt 0 ]] || return 0
+  fmt_dur "$sec"
 }
 
 detect__disk_usage() {
@@ -84,7 +93,30 @@ detect__disk_usage() {
 }
 
 detect__gateway_mem() {
-  systemctl show hermes-gateway.service -p MemoryCurrent --value 2>/dev/null
+  # Memori proses gateway. Bila kosong, kembalikan kosong (status.sh fallback
+  # ke memori sistem sebenar).
+  local m
+  m="$(systemctl show hermes-gateway.service -p MemoryCurrent --value 2>/dev/null)"
+  [[ -n "$m" && "$m" != "0" && "$m" != "[not set]" ]] && printf '%s' "$m"
+}
+
+# ---- Uptime sistem (fallback bila gateway tak aktif) ----------------------------
+detect__system_uptime() {
+  # /proc/uptime: saat pertama = masa sistem hidup.
+  local up
+  up="$(awk '{printf "%d", $1}' /proc/uptime 2>/dev/null || echo 0)"
+  [[ "$up" -gt 0 ]] && fmt_dur "$up"
+}
+
+# ---- Memori sistem (fallback: used/total RAM sebenar) ---------------------------
+detect__system_mem() {
+  local total avail used
+  total=$(awk '/MemTotal/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
+  avail=$(awk '/MemAvailable/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
+  [[ "$total" -gt 0 ]] || return 0
+  used=$(( total - avail ))
+  printf '%s / %s' "$(numfmt --to=iec $(( used * 1024 )) 2>/dev/null || echo "$used")" \
+                   "$(numfmt --to=iec $(( total * 1024 )) 2>/dev/null || echo "$total")"
 }
 
 # ---- Ringkasan untuk banner ------------------------------------------------------

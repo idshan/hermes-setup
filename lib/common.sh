@@ -119,6 +119,14 @@ common__hermes_home() {
   printf '%s' "${HERMES_HOME:-${HOME}/.hermes}"
 }
 
+# ---- Format tempoh (saat -> "M:SS" / "H:MM:SS") ----------------------------------
+fmt_dur() {
+  local s="${1:-0}" m h
+  s=$(( s > 0 ? s : 0 ))
+  h=$(( s / 3600 )); m=$(( (s % 3600) / 60 )); s=$(( s % 60 ))
+  if [[ $h -gt 0 ]]; then printf '%d:%02d:%02d' "$h" "$m" "$s"; else printf '%d:%02d' "$m" "$s"; fi
+}
+
 # ---- Cari & jalankan launcher Hermes (PATH sudo mungkin tak sertakan ~/.local/bin) ----
 common__hermes_bin() {
   for cand in "$HOME/.local/bin/hermes" "/root/.local/bin/hermes" "/usr/local/bin/hermes" "/usr/bin/hermes"; do
