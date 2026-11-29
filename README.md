@@ -13,7 +13,23 @@ Hermes Agent pada VPS. Untuk installer awam MrDebian.
 - **Dwibahasa** — Bahasa Melayu lalai, English pilihan.
 - **Idempotent** — selamat dijalankan berkali-kali tanpa merosakkan konfigurasi.
 
-## Pemasangan
+## Pemasangan (awam)
+
+Cara paling mudah — satu arahan:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/idshan/hermes-setup/main/install.sh | sudo bash
+```
+
+Ataupun muat turun dulu (untuk semak sebelum jalan):
+
+```bash
+curl -fsSLo install.sh https://raw.githubusercontent.com/idshan/hermes-setup/main/install.sh
+less install.sh
+sudo bash install.sh
+```
+
+## Pemasangan (dari repo tempatan)
 
 ```bash
 cd hermes-setup
