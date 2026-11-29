@@ -236,13 +236,14 @@ else
   # automatik supaya tiada prompt "power Hermes?" / telemetri.
   export HERMES_HOME="${HERMES_HOME:-/root/.hermes}"
   for stage in "${STAGES_ARR[@]}"; do
-    local_json="$(mktemp -t hermes-stage.XXXXXX.json)"
-    run_spinner "$(t stage): $stage" "$LOG_DIR/stage-$stage.log" \
-      bash "$OFFICIAL_TMP" --stage "$stage" --non-interactive --json >"$local_json" 2>&1
+    stage_log="$LOG_DIR/stage-$stage.log"
+    run_spinner "$(t stage): $stage" "$stage_log" \
+      bash "$OFFICIAL_TMP" --stage "$stage" --non-interactive --json
     rc=$?
-    ok_flag=$(grep -oE '"ok":(true|false)' "$local_json" 2>/dev/null | head -1 | sed -E 's/"ok"://')
-    reason=$(grep -oE '"reason":"[^"]*"' "$local_json" 2>/dev/null | head -1 | sed -E 's/"reason":"([^"]*)"/\1/')
-    rm -f "$local_json"
+    # JSON `{"ok":...}` dicetak ke stdout installer (bercampur dengan log),
+    # dan disimpan dalam $stage_log. Parse terus dari situ.
+    ok_flag=$(grep -oE '"ok":(true|false)' "$stage_log" 2>/dev/null | head -1 | sed -E 's/"ok"://')
+    reason=$(grep -oE '"reason":"[^"]*"' "$stage_log" 2>/dev/null | head -1 | sed -E 's/"reason":"([^"]*)"/\1/')
 
     if [[ "$ok_flag" == "true" ]]; then
       progress_step
@@ -251,7 +252,7 @@ else
       [[ -t 1 ]] && printf '\n'
       fail "$(t err): $stage"
       if [[ -n "$reason" ]]; then warn "  Punca: $reason"; fi
-      warn "  Log: $LOG_DIR/stage-$stage.log"
+      warn "  Log: $stage_log"
       fail "$(t missing): $LOG_DIR/install.log"
       exit 1
     fi
