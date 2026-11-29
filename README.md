@@ -15,7 +15,7 @@ Hermes Agent pada VPS. Untuk installer awam MrDebian.
 
 ## Pemasangan (awam)
 
-Cara paling mudah — satu arahan:
+Cara paling mudah — satu arahan, pemasangan automatik tanpa prompt:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/idshan/hermes-setup/main/install.sh | sudo bash
@@ -28,6 +28,20 @@ curl -fsSLo install.sh https://raw.githubusercontent.com/idshan/hermes-setup/mai
 less install.sh
 sudo bash install.sh
 ```
+
+### Ciri pemasangan automatik
+
+- **Progress bar 0–100%** — peratus berdasarkan fasa pemasangan yang benar-benar
+  selesai (bukan anggaran masa).
+- **Spinner beranimasi** — semasa proses lama (apt, git clone, build).
+- **Progress muat turun sebenar** — `curl --progress-bar` untuk pemasang rasmi.
+- **Non-interaktif** — tiada prompt "power Hermes?" / telemetri; Hermes dipasang
+  dalam mod bebas (tiada akaun / API key diperlukan untuk mula).
+- **Swap fallback** — sediakan swapfile 2Gi sementara bila RAM < 3Gi (elak OOM
+  semasa build web UI pada VPS kecil).
+- **Auto symlink** — `hermes` & `hermes-setup` terus boleh guna tanpa reload PATH.
+- **Siap → terus menu** — bila dijalankan dalam terminal interaktif, installer
+  buka menu pengurus secara automatik selepas 100%.
 
 ## Pemasangan (dari repo tempatan)
 
