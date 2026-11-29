@@ -1,69 +1,152 @@
 #!/usr/bin/env bash
 # =============================================================================
-# install.sh — Pemasang Hermes Agent + hermes-setup (Bahasa Melayu / English)
+# install.sh — MrDebian Hermes Installer (Bahasa Melayu / English)
 # -----------------------------------------------------------------------------
-# Menyemak sistem, pasang kebergantungan, klon hermes-setup, pasang Hermes,
-# verify. Idempotent — selamat dijalankan berkali-kali.
+# Satu arahan, pemasangan automatik (non-interaktif, tanpa prompt), dengan:
+#   - Progress bar 0–100% berdasarkan fasa pemasangan yang benar-benar selesai
+#   - Spinner beranimasi semasa proses lama (apt, git clone, build)
+#   - Progress muat turun sebenar (curl --progress-bar)
+#   - Auto symlink launcher supaya `hermes` & `hermes-setup` terus boleh guna
+#   - Bila siap, terus buka menu pengurus (hermes-setup)
 #
 # Gunaan:
 #   curl -fsSL https://raw.githubusercontent.com/idshan/hermes-setup/main/install.sh | sudo bash
 # =============================================================================
 set -uo pipefail
 
-# ---- Tetapan repo (ubah jika nama akaun/repo berbeza) -------------------------
+# ---- Tetapan repo -------------------------------------------------------------
 REPO_OWNER="idshan"
 REPO_NAME="hermes-setup"
 REPO_BRANCH="main"
 REPO_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}"
 INSTALL_DIR="/opt/hermes-setup"
+OFFICIAL_URL="https://hermes-agent.nousresearch.com/install.sh"
+OFFICIAL_URL_FALLBACK="https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh"
+LOG_DIR="/var/log/hermes-setup"
 
 LANG_SEL="ms"
 
-say()  { printf '%s\n' "$1"; }
-info(){ printf '   %s\n' "$1"; }
-ok()  { printf '[ OK ]  %s\n' "$1"; }
-fail(){ printf '[GAGAL] %s\n' "$1"; }
-warn(){ printf '[ ! ]   %s\n' "$1"; }
+# ---- Warna & simbol -----------------------------------------------------------
+if [[ -t 1 ]] && [[ -z "${NO_COLOR:-}" ]]; then
+  C_RESET=$'\033[0m'; C_BOLD=$'\033[1m'; C_GREEN=$'\033[32m'; C_YELLOW=$'\033[33m'
+  C_RED=$'\033[31m'; C_CYAN=$'\033[36m'; C_DIM=$'\033[2m'
+else
+  C_RESET=""; C_BOLD=""; C_GREEN=""; C_YELLOW=""; C_RED=""; C_CYAN=""; C_DIM=""
+fi
+ICON_OK="✓"; ICON_FAIL="✗"; ICON_INFO="•"; ICON_WARN="!"
 
-# ---- Terjemahan ringkas --------------------------------------------------------
+# ---- Fungsi output -------------------------------------------------------------
+say()  { printf '%s\n' "$*"; }
+info() { printf '   %s %s%s%s\n' "${C_CYAN}${ICON_INFO}${C_RESET}" "$*" "${C_DIM}" "${C_RESET}"; }
+ok()   { printf ' %s %s%s%s\n' "${C_GREEN}${ICON_OK}${C_RESET}" "${C_BOLD}" "$*" "${C_RESET}"; }
+fail() { printf ' %s %s%s%s\n' "${C_RED}${ICON_FAIL}${C_RESET}" "${C_BOLD}" "$*" "${C_RESET}"; }
+warn() { printf ' %s %s%s%s\n' "${C_YELLOW}${ICON_WARN}${C_RESET}" "$*" "${C_RESET}"; }
+
+# ---- Terjemahan ----------------------------------------------------------------
 t() { case "$LANG_SEL" in
   en) case "$1" in
-    welcome)   echo "Welcome to the Hermes Agent installer" ;;
-    os_unsup)  echo "Unsupported OS: only Ubuntu/Debian are supported." ;;
-    root_req)  echo "This installer must run as root (use sudo)." ;;
-    dep)       echo "Installing dependencies..." ;;
-    clone)     echo "Downloading hermes-setup..." ;;
-    dl)        echo "Downloading the official Hermes installer..." ;;
-    run)       echo "Running the official installer..." ;;
-    verify)    echo "Verifying installation..." ;;
-    already)   echo "Hermes is already installed:" ;;
-    done)      echo "Hermes Agent installed successfully." ;;
-    hermes-setup)    echo "You can now run 'hermes-setup' to manage Hermes." ;;
-    missing)   echo "Could not install Hermes. Check the output above." ;;
+    welcome)     echo "MrDebian Hermes Installer" ;;
+    root_req)    echo "This installer must run as root (use sudo)." ;;
+    os_unsup)    echo "Unsupported OS: only Ubuntu/Debian are supported." ;;
+    dep)         echo "Installing system dependencies..." ;;
+    clone)       echo "Downloading hermes-setup (manager)..." ;;
+    dl_official) echo "Downloading official Hermes installer..." ;;
+    run_install) echo "Installing Hermes Agent..." ;;
+    stage)       echo "Stage" ;;
+    symlink)     echo "Linking launchers..." ;;
+    already)     echo "Hermes is already installed:" ;;
+    done)        echo "Installation complete!" ;;
+    version)     echo "Hermes version" ;;
+    run_menu)    echo "Now run the manager" ;;
+    missing)     echo "Installation failed. See log" ;;
+    err)         echo "Error" ;;
   esac ;;
   *) case "$1" in
-    welcome)   echo "Selamat datang ke pemasang Hermes Agent" ;;
-    os_unsup)  echo "OS tidak disokong: hanya Ubuntu/Debian disokong." ;;
-    root_req)  echo "Pemasang ini mesti dijalankan sebagai root (guna sudo)." ;;
-    dep)       echo "Memasang kebergantungan..." ;;
-    clone)     echo "Muat turun hermes-setup..." ;;
-    dl)        echo "Muat turun pemasang rasmi Hermes..." ;;
-    run)       echo "Menjalankan pemasang rasmi..." ;;
-    verify)    echo "Mengesahkan pemasangan..." ;;
-    already)   echo "Hermes sudah dipasang:" ;;
-    done)      echo "Hermes Agent berjaya dipasang." ;;
-    hermes-setup)    echo "Anda kini boleh jalankan 'hermes-setup' untuk urus Hermes." ;;
-    missing)   echo "Tidak dapat memasang Hermes. Semak output di atas." ;;
+    welcome)     echo "Pemasang Hermes MrDebian" ;;
+    root_req)    echo "Pemasang ini mesti dijalankan sebagai root (guna sudo)." ;;
+    os_unsup)    echo "OS tidak disokong: hanya Ubuntu/Debian disokong." ;;
+    dep)         echo "Memasang kebergantungan sistem..." ;;
+    clone)       echo "Muat turun hermes-setup (pengurus)..." ;;
+    dl_official) echo "Muat turun pemasang rasmi Hermes..." ;;
+    run_install) echo "Memasang Hermes Agent..." ;;
+    stage)       echo "Fasa" ;;
+    symlink)     echo "Menghubungkan launcher..." ;;
+    already)     echo "Hermes sudah dipasang:" ;;
+    done)        echo "Pemasangan selesai!" ;;
+    version)     echo "Versi Hermes" ;;
+    run_menu)    echo "Sekarang jalankan pengurus" ;;
+    missing)     echo "Pemasangan gagal. Lihat log" ;;
+    err)         echo "Ralat" ;;
   esac ;;
 esac; }
 
-# ---- Pengesahan root -------------------------------------------------------------
+# ---- Progress bar & spinner ----------------------------------------------------
+# Progress SEBENAR: peratus = (langkah selesai / jumlah langkah) * 100.
+# Tiada peratus palsu berdasarkan masa.
+PROGRESS_CUR=0
+PROGRESS_TOTAL=0
+progress_init() {
+  PROGRESS_CUR=0
+  PROGRESS_TOTAL="$1"
+  [[ "$PROGRESS_TOTAL" -lt 1 ]] && PROGRESS_TOTAL=1
+  progress_draw
+}
+progress_draw() {
+  local pct width filled bar i
+  [[ "$PROGRESS_TOTAL" -lt 1 ]] && return 0
+  pct=$(( PROGRESS_CUR * 100 / PROGRESS_TOTAL ))
+  width=24
+  filled=$(( pct * width / 100 ))
+  bar=""
+  for ((i=0; i<filled; i++)); do bar+="█"; done
+  for ((i=filled; i<width; i++)); do bar+="░"; done
+  if [[ -t 1 ]]; then
+    printf '\r  %s[%s]%s %s%3d%%%s' "${C_CYAN}" "$bar" "${C_RESET}" "${C_BOLD}" "$pct" "${C_RESET}"
+  fi
+}
+progress_step() {
+  PROGRESS_CUR=$(( PROGRESS_CUR + 1 ))
+  [[ "$PROGRESS_CUR" -gt "$PROGRESS_TOTAL" ]] && PROGRESS_CUR="$PROGRESS_TOTAL"
+  progress_draw
+}
+progress_done() {
+  PROGRESS_CUR="$PROGRESS_TOTAL"
+  progress_draw
+  [[ -t 1 ]] && printf '\n'
+}
+
+SPIN_FRAMES=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
+spinner_worker() {
+  local pid="$1" label="$2" i=0
+  while kill -0 "$pid" 2>/dev/null; do
+    if [[ -t 1 ]]; then
+      printf '\r  %s%s%s %s' "${C_CYAN}" "${SPIN_FRAMES[i]}" "${C_RESET}" "$label"
+    fi
+    i=$(( (i+1) % ${#SPIN_FRAMES[@]} ))
+    sleep 0.1
+  done
+  [[ -t 1 ]] && printf '\r\033[K'
+}
+# Jalankan command di background dengan spinner; output disalur ke log.
+# Pulangkan return code command.
+run_spinner() {
+  local label="$1" log="$2"; shift 2
+  mkdir -p "$(dirname "$log")" 2>/dev/null || true
+  "$@" >"$log" 2>&1 &
+  local pid=$!
+  spinner_worker "$pid" "$label"
+  wait "$pid"
+  return $?
+}
+
+# =============================================================================
+# PENGESAHAN AWAL
+# =============================================================================
 if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
   fail "$(t root_req)"
   exit 1
 fi
 
-# ---- Pengesahan OS ---------------------------------------------------------------
 if [[ -f /etc/os-release ]]; then
   . /etc/os-release
   case "${ID:-}" in
@@ -74,87 +157,136 @@ else
   fail "$(t os_unsup)"; exit 1
 fi
 
-say ""
-say "============================================================"
-say "  $(t welcome)"
-say "============================================================"
-say ""
+mkdir -p "$LOG_DIR"
+MAIN_LOG="$LOG_DIR/install.log"
 
-# ---- Cari launcher Hermes (PATH sudo mungkin tak sertakan ~/.local/bin) ----------
+# ---- Cari launcher Hermes (PATH sudo tak sertakan ~/.local/bin) ----------------
 find_hermes() {
+  local cand
   for cand in "$HOME/.local/bin/hermes" "/root/.local/bin/hermes" "/usr/local/bin/hermes" "/usr/bin/hermes"; do
     [[ -x "$cand" ]] && { printf '%s' "$cand"; return 0; }
   done
   PATH="$HOME/.local/bin:/root/.local/bin:$PATH" command -v hermes 2>/dev/null || true
 }
 
-# ---- Kebergantungan ---------------------------------------------------------------
-info "$(t dep)"
-apt-get update -qq >/dev/null 2>&1
-# curl/ca-certificates/git — asas untuk muat turun pemasang & repo.
-# libxi6 — diperlukan oleh cua-driver (computer-use) yang gagal tanpa libXi.so.6.
-DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-  curl ca-certificates git libxi6 >/dev/null 2>&1
+# =============================================================================
+# BANNER
+# =============================================================================
+say ""
+say "============================================================"
+say "  ${C_BOLD}$(t welcome)${C_RESET}"
+say "============================================================"
+say ""
 
-# ---- Klon repo hermes-setup (SENTIASA, supaya menu pengurus tersedia) ------------
-# Ini mesti berlaku SEBELUM semakan "Hermes sudah ada" supaya pengguna yang
-# sudah ada Hermes tetap mendapat alat pengurusan `hermes-setup`.
-info "$(t clone)"
-if [[ -d "$INSTALL_DIR/.git" ]]; then
-  git -C "$INSTALL_DIR" pull --ff-only -q >/dev/null 2>&1 || true
-else
-  rm -rf "$INSTALL_DIR"
-  git clone -q --depth 1 --branch "$REPO_BRANCH" "$REPO_URL" "$INSTALL_DIR" >/dev/null 2>&1 \
-    || git clone -q --depth 1 "$REPO_URL" "$INSTALL_DIR" >/dev/null 2>&1
-fi
-chmod +x "$INSTALL_DIR/hermes-setup" "$INSTALL_DIR/install.sh" 2>/dev/null || true
+# ---- 1. Kebergantungan ----------------------------------------------------------
+run_spinner "$(t dep)" "$LOG_DIR/apt.log" apt-get update -qq
+run_spinner "$(t dep)" "$LOG_DIR/apt.log" \
+  bash -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates git libxi6 >/dev/null 2>&1'
 
-# Pasang symlink global supaya `hermes-setup` boleh dipanggil dari mana-mana.
-ln -sf "$INSTALL_DIR/hermes-setup" /usr/local/bin/hermes-setup 2>/dev/null || true
-if [[ -x /usr/local/bin/hermes-setup ]]; then
-  ok "hermes-setup dipasang di /usr/local/bin/hermes-setup"
-fi
-
-# ---- Jika Hermes sudah wujud, langkau pemasangan (hermes-setup sudah sedia) -------
-HERMES_BIN="$(find_hermes)"
-if [[ -n "$HERMES_BIN" ]]; then
-  ok "$(t already) $(PATH="$HOME/.local/bin:/root/.local/bin:$PATH" "$HERMES_BIN" --version 2>/dev/null | head -1)"
-  info "$(t hermes-setup)"
-  exit 0
+# ---- 2. Klon repo hermes-setup (pengurus) --------------------------------------
+run_spinner "$(t clone)" "$LOG_DIR/git.log" bash -c "
+  if [[ -d '$INSTALL_DIR/.git' ]]; then
+    git -C '$INSTALL_DIR' pull --ff-only -q >/dev/null 2>&1 || true
+  else
+    rm -rf '$INSTALL_DIR'
+    git clone -q --depth 1 --branch '$REPO_BRANCH' '$REPO_URL' '$INSTALL_DIR' >/dev/null 2>&1 \
+      || git clone -q --depth 1 '$REPO_URL' '$INSTALL_DIR' >/dev/null 2>&1
+  fi
+  chmod +x '$INSTALL_DIR/hermes-setup' '$INSTALL_DIR/install.sh' 2>/dev/null || true
+"
+if [[ -x "$INSTALL_DIR/hermes-setup" ]]; then
+  ln -sf "$INSTALL_DIR/hermes-setup" /usr/local/bin/hermes-setup 2>/dev/null || true
 fi
 
-# ---- Muat turun & jalankan pemasang rasmi -----------------------------------------
-# Selamat: muat turun dahulu, semak wujud, baru jalankan (bukan curl | bash terus).
-info "$(t dl)"
-INSTALL_TMP="$(mktemp -t hermes-install.XXXXXX.sh)"
-curl -fsSL https://hermes-agent.nousresearch.com/install.sh -o "$INSTALL_TMP" \
-  || curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh -o "$INSTALL_TMP"
-
-if [[ ! -s "$INSTALL_TMP" ]]; then
-  fail "$(t missing)"
-  rm -f "$INSTALL_TMP"
+# ---- 3. Muat turun pemasang rasmi (progress sebenar) ---------------------------
+info "$(t dl_official)"
+OFFICIAL_TMP="$(mktemp -t hermes-official.XXXXXX.sh)"
+curl -fsSL --progress-bar "$OFFICIAL_URL" -o "$OFFICIAL_TMP" 2>&1 \
+  || curl -fsSL --progress-bar "$OFFICIAL_URL_FALLBACK" -o "$OFFICIAL_TMP" 2>&1 \
+  || true
+if [[ ! -s "$OFFICIAL_TMP" ]]; then
+  fail "$(t missing): $LOG_DIR/install.log"
   exit 1
 fi
+chmod +x "$OFFICIAL_TMP"
 
-info "$(t run)"
-bash "$INSTALL_TMP"
-RC=$?
-rm -f "$INSTALL_TMP"
+# ---- 4. Dapatkan manifest fasa (senarai sebenar dari installer rasmi) ----------
+mapfile -t STAGES_ARR < <(bash "$OFFICIAL_TMP" --manifest 2>/dev/null \
+  | grep -oE '"name":"[^"]+"' | sed -E 's/"name":"([^"]+)"/\1/')
+if [[ ${#STAGES_ARR[@]} -eq 0 ]]; then
+  STAGES_ARR=(prerequisites repository venv python-deps config products setup gateway complete)
+fi
+INSTALL_STEPS="${#STAGES_ARR[@]}"
 
-# ---- Verify ------------------------------------------------------------------------
-info "$(t verify)"
-# Launcher rasmi Hermes boleh berada di $HOME/.local/bin (root atau user biasa).
+# ---- 5. Laraskan jumlah langkah (deps + clone + download + fasa + link + verify)
+FIXED_STEPS=5   # deps, clone, download, link, verify
+progress_init $(( FIXED_STEPS + INSTALL_STEPS ))
+
+# ---- 6. Cari Hermes sedia ada ---------------------------------------------------
 HERMES_BIN="$(find_hermes)"
 
+if [[ -n "$HERMES_BIN" ]]; then
+  # Sudah ada — langkau pemasangan, terus ke verify.
+  ok "$(t already) $(PATH="$HOME/.local/bin:/root/.local/bin:$PATH" "$HERMES_BIN" --version 2>/dev/null | head -1)"
+  PROGRESS_CUR=$(( PROGRESS_CUR + INSTALL_STEPS ))
+  progress_draw
+else
+  # ---- Jalankan installer rasmi per-fasa (non-interaktif) ----------------------
+  # setup & gateway perlukan input pengguna; --non-interactive skip ia secara
+  # automatik supaya tiada prompt "power Hermes?" / telemetri.
+  export HERMES_HOME="${HERMES_HOME:-/root/.hermes}"
+  for stage in "${STAGES_ARR[@]}"; do
+    local_json="$(mktemp -t hermes-stage.XXXXXX.json)"
+    run_spinner "$(t stage): $stage" "$LOG_DIR/stage-$stage.log" \
+      bash "$OFFICIAL_TMP" --stage "$stage" --non-interactive --json >"$local_json" 2>&1
+    rc=$?
+    ok_flag=$(grep -oE '"ok":(true|false)' "$local_json" 2>/dev/null | head -1 | sed -E 's/"ok"://')
+    reason=$(grep -oE '"reason":"[^"]*"' "$local_json" 2>/dev/null | head -1 | sed -E 's/"reason":"([^"]*)"/\1/')
+    rm -f "$local_json"
+
+    if [[ "$ok_flag" == "true" ]]; then
+      progress_step
+    else
+      # stage gagal
+      [[ -t 1 ]] && printf '\n'
+      fail "$(t err): $stage"
+      if [[ -n "$reason" ]]; then warn "  Punca: $reason"; fi
+      warn "  Log: $LOG_DIR/stage-$stage.log"
+      fail "$(t missing): $LOG_DIR/install.log"
+      exit 1
+    fi
+  done
+fi
+
+# ---- 7. Symlink launcher hermes supaya boleh guna tanpa reload PATH ------------
+run_spinner "$(t symlink)" "$LOG_DIR/link.log" bash -c "
+  for cand in /root/.local/bin/hermes \$HOME/.local/bin/hermes /usr/local/lib/hermes-agent/.hermes/bin/hermes; do
+    if [[ -x \"\$cand\" ]]; then ln -sf \"\$cand\" /usr/local/bin/hermes 2>/dev/null && break; fi
+  done
+"
+progress_step
+
+# ---- 8. Verify & papar versi ----------------------------------------------------
+HERMES_BIN="$(find_hermes)"
 if [[ -n "$HERMES_BIN" && -x "$HERMES_BIN" ]]; then
-  ok "Hermes: $(PATH="$HOME/.local/bin:/root/.local/bin:$PATH" "$HERMES_BIN" --version 2>/dev/null | head -1)"
-  PATH="$HOME/.local/bin:/root/.local/bin:$PATH" "$HERMES_BIN" doctor >/dev/null 2>&1 \
-    && ok "doctor: lulus" || warn "doctor: semak manual"
+  VER="$(PATH="$HOME/.local/bin:/root/.local/bin:$PATH" "$HERMES_BIN" --version 2>/dev/null | head -1)"
+  progress_step
+  progress_done
   say ""
   ok "$(t done)"
-  info "$(t hermes-setup)"
+  ok "$(t version): ${C_BOLD}${VER:-?}${C_RESET}"
+  say ""
+  say "  ${C_BOLD}$(t run_menu):${C_RESET}  hermes-setup"
+  say ""
+  # Bila ada terminal interaktif, terus buka menu pengurus.
+  if [[ -x /usr/local/bin/hermes-setup ]] && [[ -t 0 ]] && [[ -t 1 ]]; then
+    exec /usr/local/bin/hermes-setup
+  fi
   exit 0
 else
+  progress_done
+  say ""
   fail "$(t missing)"
+  warn "  Log: $LOG_DIR/install.log"
   exit 1
 fi
